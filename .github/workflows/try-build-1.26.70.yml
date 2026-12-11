@@ -7,22 +7,29 @@ permissions:
   contents: read
 
 jobs:
-  find-runtime-data:
+  preflight:
     runs-on: ubuntu-latest
     outputs:
-      server_version: ${{ steps.find.outputs.server_version }}
-      client_version: ${{ steps.find.outputs.client_version }}
+      source_sha: ${{ steps.check.outputs.source_sha }}
     steps:
-      - id: find
-        name: Find published 1.26.70 runtime-data packages
+      - id: check
+        name: Require published runtime data and upstream generated bindings
         shell: bash
         run: |
           python - <<'PY'
           import json, os, re, urllib.request
-          url = "https://api.github.com/repos/LiteLDev/bedrock-runtime-data/releases?per_page=100"
-          req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "LeviLamina-1.26.70-port"})
-          with urllib.request.urlopen(req, timeout=30) as response:
-              releases = json.load(response)
+
+          def get_json(url):
+              req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "LeviLamina-1.26.70-port"})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+
+          def get_text(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "LeviLamina-1.26.70-port"})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return response.read().decode("utf-8")
+
+          releases = get_json("https://api.github.com/repos/LiteLDev/bedrock-runtime-data/releases?per_page=100")
           def newest(pattern):
               candidates = [
                   r for r in releases
@@ -33,20 +40,39 @@ jobs:
               ]
               candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
               return candidates[0]["tag_name"] if candidates else ""
-          server = newest(r"v26\.70\.[0-9]+-server\.[0-9]+")
-          client = newest(r"v26\.70\.[0-9]+-client\.[0-9]+")
-          print("server runtime data:", server or "NOT PUBLISHED")
-          print("client runtime data:", client or "NOT PUBLISHED")
-          if not server or not client:
-              available = ", ".join(r.get("tag_name", "") for r in releases[:8])
-              raise SystemExit("Cannot build yet: both stable 1.26.70 Windows x64 runtime-data packages are required. Current latest releases include: " + available)
+
+          server_release = newest(r"v26\.70\.[0-9]+-server\.[0-9]+")
+          client_release = newest(r"v26\.70\.[0-9]+-client\.[0-9]+")
+          if not server_release or not client_release:
+              raise SystemExit("Blocked: stable Windows x64 1.26.70 server and client runtime-data packages are not both published yet.")
+
+          base = "https://raw.githubusercontent.com/LiteLDev/LeviLamina/main/"
+          xmake = get_text(base + "xmake.lua")
+          version = get_text(base + "src/common/common/ll/core/Version.h.in")
+          lip = get_text(base + "lip.toml")
+
+          server_pin = re.search(r'add_requires\("bedrockdata (v26\.70\.[0-9]+-server\.[0-9]+)"\)', xmake)
+          client_pin = re.search(r'add_requires\("bedrockdata (v26\.70\.[0-9]+-client\.[0-9]+)"\)', xmake)
+          if not server_pin or not client_pin:
+              raise SystemExit("Blocked: official LeviLamina main has not yet updated both xmake runtime-data pins to 1.26.70. New runtime-data packages alone are not sufficient.")
+          if server_pin.group(1) != server_release or client_pin.group(1) != client_release:
+              raise SystemExit("Blocked: the official source pins do not match the latest published 1.26.70 runtime-data packages.")
+          if "#define TARGET_MC_PROTOCOL_VERSION 2259" not in version:
+              raise SystemExit("Blocked: official source has not yet updated the target network protocol constant to 2259.")
+          if '"github.com/LiteLDev/bds" = "1.26.70"' not in lip:
+              raise SystemExit("Blocked: official lip.toml has not yet moved the server game dependency to 1.26.70.")
+          if "26.60" in lip:
+              raise SystemExit("Blocked: official lip.toml still has at least one 26.60 dependency.")
+          commit = get_json("https://api.github.com/repos/LiteLDev/LeviLamina/commits/main")
+          sha = commit["sha"]
+          print("Runtime data:", server_release, client_release)
+          print("Official LeviLamina source commit:", sha)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"server_version={server}\n")
-              out.write(f"client_version={client}\n")
+              out.write(f"source_sha={sha}\n")
           PY
 
   build:
-    needs: find-runtime-data
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -55,38 +81,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: port
-
-      - uses: actions/checkout@v4
-        with:
           repository: LiteLDev/LeviLamina
-          ref: v26.60.14
-          path: source
+          ref: ${{ needs.preflight.outputs.source_sha }}
           fetch-depth: 0
-
-      - name: Apply 1.26.70 protocol and runtime-data pins
-        shell: pwsh
-        run: |
-          git -C source apply ../port/patches/protocol-2259.patch
-          git -C source tag v26.70.0-port.1
-          $xmake = Get-Content source/xmake.lua -Raw
-          if ('${{ matrix.target_type }}' -eq 'server') {
-            $xmake = $xmake.Replace('bedrockdata v26.60.6-server.21', 'bedrockdata ${{ needs.find-runtime-data.outputs.server_version }}')
-          } else {
-            $xmake = $xmake.Replace('bedrockdata v26.60.5-client.22', 'bedrockdata ${{ needs.find-runtime-data.outputs.client_version }}')
-          }
-          if ('${{ matrix.target_type }}' -eq 'server' -and $xmake.Contains('bedrockdata v26.60.6-server.21')) { throw 'The server runtime-data pin was not replaced.' }
-          if ('${{ matrix.target_type }}' -eq 'client' -and $xmake.Contains('bedrockdata v26.60.5-client.22')) { throw 'The client runtime-data pin was not replaced.' }
-          Set-Content -Path source/xmake.lua -Value $xmake -NoNewline
-
-          $lip = Get-Content source/lip.toml -Raw
-          $lip = $lip.Replace('version = "26.60.14"', 'version = "26.70.0-port.1"')
-          $lip = $lip.Replace('"github.com/LiteLDev/bds" = "1.26.60"', '"github.com/LiteLDev/bds" = "1.26.70"')
-          $serverLipVersion = '${{ needs.find-runtime-data.outputs.server_version }}'.TrimStart('v')
-          $clientLipVersion = '${{ needs.find-runtime-data.outputs.client_version }}'.TrimStart('v')
-          $lip = $lip.Replace('"github.com/LiteLDev/bedrock-runtime-data" = "26.60.6-server.21"', '"github.com/LiteLDev/bedrock-runtime-data" = "' + $serverLipVersion + '"')
-          $lip = $lip.Replace('"github.com/LiteLDev/bedrock-runtime-data" = "26.60.5-client.22"', '"github.com/LiteLDev/bedrock-runtime-data" = "' + $clientLipVersion + '"')
-          Set-Content -Path source/lip.toml -Value $lip -NoNewline
 
       - uses: xmake-io/github-action-setup-xmake@v1
 
@@ -95,19 +92,16 @@ jobs:
           llvm-version: 22
 
       - name: Update XMake package repository
-        working-directory: source
         run: xmake repo -u
 
       - name: Configure Windows x64 Release build
-        working-directory: source
         run: xmake f -a x64 -m release -p windows -v -y --target_type=${{ matrix.target_type }}
 
       - name: Build LeviLamina
-        working-directory: source
         run: xmake -v -y
 
       - uses: actions/upload-artifact@v4
         with:
           name: levilamina-1.26.70-${{ matrix.target_type }}-windows-x64
-          path: source/bin/
+          path: bin/
           if-no-files-found: error
