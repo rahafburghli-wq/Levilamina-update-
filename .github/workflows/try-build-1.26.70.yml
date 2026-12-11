@@ -1,0 +1,102 @@
+name: Try LeviLamina 1.26.70 build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  find-runtime-data:
+    runs-on: ubuntu-latest
+    outputs:
+      server_version: ${{ steps.find.outputs.server_version }}
+      client_version: ${{ steps.find.outputs.client_version }}
+    steps:
+      - id: find
+        name: Find published 1.26.70 runtime-data packages
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, re, urllib.request
+          url = "https://api.github.com/repos/LiteLDev/bedrock-runtime-data/releases?per_page=100"
+          req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "LeviLamina-1.26.70-port"})
+          with urllib.request.urlopen(req, timeout=30) as response:
+              releases = json.load(response)
+          def newest(pattern):
+              candidates = [r for r in releases if not r.get("draft") and re.fullmatch(pattern, r.get("tag_name", ""))]
+              candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
+              return candidates[0]["tag_name"] if candidates else ""
+          server = newest(r"v26\\.70\\.[0-9]+-server\\.[0-9]+")
+          client = newest(r"v26\\.70\\.[0-9]+-client\\.[0-9]+")
+          print("server runtime data:", server or "NOT PUBLISHED")
+          print("client runtime data:", client or "NOT PUBLISHED")
+          if not server or not client:
+              available = ", ".join(r.get("tag_name", "") for r in releases[:8])
+              raise SystemExit("Cannot build yet: both 1.26.70 runtime-data packages are required. Current latest releases include: " + available)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"server_version={server}\\n")
+              out.write(f"client_version={client}\\n")
+          PY
+
+  build:
+    needs: find-runtime-data
+    strategy:
+      fail-fast: false
+      matrix:
+        target_type: [server, client]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: port
+
+      - uses: actions/checkout@v4
+        with:
+          repository: LiteLDev/LeviLamina
+          ref: v26.60.14
+          path: source
+          fetch-depth: 0
+
+      - name: Apply 1.26.70 protocol and runtime-data pins
+        shell: pwsh
+        run: |
+          git -C source apply ../port/patches/protocol-2259.patch
+          $xmake = Get-Content source/xmake.lua -Raw
+          if ('${{ matrix.target_type }}' -eq 'server') {
+            $xmake = $xmake.Replace('bedrockdata v26.60.6-server.21', 'bedrockdata ${{ needs.find-runtime-data.outputs.server_version }}')
+          } else {
+            $xmake = $xmake.Replace('bedrockdata v26.60.5-client.22', 'bedrockdata ${{ needs.find-runtime-data.outputs.client_version }}')
+          }
+          if ($xmake -match 'bedrockdata v26\\.60') { throw 'A 26.60 bedrockdata pin was not replaced.' }
+          Set-Content -Path source/xmake.lua -Value $xmake -NoNewline
+
+          $lip = Get-Content source/lip.toml -Raw
+          $lip = $lip.Replace('"github.com/LiteLDev/bds" = "1.26.60"', '"github.com/LiteLDev/bds" = "1.26.70"')
+          $lip = $lip.Replace('"github.com/LiteLDev/bedrock-runtime-data" = "26.60.6-server.21"', '"github.com/LiteLDev/bedrock-runtime-data" = '${{ needs.find-runtime-data.outputs.server_version }}'.TrimStart('v') + '"')
+          $lip = $lip.Replace('"github.com/LiteLDev/bedrock-runtime-data" = "26.60.5-client.22"', '"github.com/LiteLDev/bedrock-runtime-data" = '${{ needs.find-runtime-data.outputs.client_version }}'.TrimStart('v') + '"')
+          Set-Content -Path source/lip.toml -Value $lip -NoNewline
+
+      - uses: xmake-io/github-action-setup-xmake@v1
+
+      - uses: ZhongRuoyu/setup-llvm@v0
+        with:
+          llvm-version: 22
+
+      - name: Update XMake package repository
+        working-directory: source
+        run: xmake repo -u
+
+      - name: Configure Windows x64 Release build
+        working-directory: source
+        run: xmake f -a x64 -m release -p windows -v -y --target_type=${{ matrix.target_type }}
+
+      - name: Build LeviLamina
+        working-directory: source
+        run: xmake -v -y
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: levilamina-1.26.70-${{ matrix.target_type }}-windows-x64
+          path: source/bin/
+          if-no-files-found: error
