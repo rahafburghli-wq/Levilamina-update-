@@ -68,6 +68,7 @@ jobs:
         shell: pwsh
         run: |
           git -C source apply ../port/patches/protocol-2259.patch
+          git -C source tag v26.70.0-port.1
           $xmake = Get-Content source/xmake.lua -Raw
           if ('${{ matrix.target_type }}' -eq 'server') {
             $xmake = $xmake.Replace('bedrockdata v26.60.6-server.21', 'bedrockdata ${{ needs.find-runtime-data.outputs.server_version }}')
@@ -79,6 +80,7 @@ jobs:
           Set-Content -Path source/xmake.lua -Value $xmake -NoNewline
 
           $lip = Get-Content source/lip.toml -Raw
+          $lip = $lip.Replace('version = "26.60.14"', 'version = "26.70.0-port.1"')
           $lip = $lip.Replace('"github.com/LiteLDev/bds" = "1.26.60"', '"github.com/LiteLDev/bds" = "1.26.70"')
           $serverLipVersion = '${{ needs.find-runtime-data.outputs.server_version }}'.TrimStart('v')
           $clientLipVersion = '${{ needs.find-runtime-data.outputs.client_version }}'.TrimStart('v')
