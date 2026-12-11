@@ -1,5 +1,10 @@
 --- a/src/common/common/ll/core/Version.h.in
 +++ b/src/common/common/ll/core/Version.h.in
-@@ -17,1 +17,1 @@
+@@ -15,6 +15,6 @@
+ #define LL_WORKSPACE_FOLDER R"(${LL_WORKSPACE_FOLDER}\)"
+ 
 -#define TARGET_MC_PROTOCOL_VERSION 2225
 +#define TARGET_MC_PROTOCOL_VERSION 2259
+ 
+ #define LL_VERSION_TO_STRING_INNER(ver) #ver
+ #define LL_VERSION_TO_STRING(ver)       LL_VERSION_TO_STRING_INNER(ver)
