@@ -17,9 +17,9 @@
 
 ## First successful preflight run
 
-- GitHub Actions run: [run #2](https://github.com/rahafburghli-wq/Levilamina-update-/actions/runs/48793686646)
-- Preflight: success
-- Windows build matrix: skipped (prerequisites were not satisfied)
+- GitHub Actions runs: [run #2](https://github.com/rahafburghli-wq/Levilamina-update-/actions/runs/48793686646), [run #3](https://github.com/rahafburghli-wq/Levilamina-update-/actions/runs/48793854855), and [run #4](https://github.com/rahafburghli-wq/Levilamina-update-/actions/runs/48794146304)
+- All three preflight jobs: success
+- All three Windows build matrices: safely skipped because prerequisites were not satisfied
 
 The workflow reported:
 1. No stable 1.26.70 Windows x64 server runtime-data package is published.
