@@ -33,16 +33,16 @@ jobs:
               ]
               candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
               return candidates[0]["tag_name"] if candidates else ""
-          server = newest(r"v26\\.70\\.[0-9]+-server\\.[0-9]+")
-          client = newest(r"v26\\.70\\.[0-9]+-client\\.[0-9]+")
+          server = newest(r"v26\.70\.[0-9]+-server\.[0-9]+")
+          client = newest(r"v26\.70\.[0-9]+-client\.[0-9]+")
           print("server runtime data:", server or "NOT PUBLISHED")
           print("client runtime data:", client or "NOT PUBLISHED")
           if not server or not client:
               available = ", ".join(r.get("tag_name", "") for r in releases[:8])
               raise SystemExit("Cannot build yet: both stable 1.26.70 Windows x64 runtime-data packages are required. Current latest releases include: " + available)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"server_version={server}\\n")
-              out.write(f"client_version={client}\\n")
+              out.write(f"server_version={server}\n")
+              out.write(f"client_version={client}\n")
           PY
 
   build:
@@ -74,7 +74,7 @@ jobs:
           } else {
             $xmake = $xmake.Replace('bedrockdata v26.60.5-client.22', 'bedrockdata ${{ needs.find-runtime-data.outputs.client_version }}')
           }
-          if ($xmake -match 'bedrockdata v26\\.60') { throw 'A 26.60 bedrockdata pin was not replaced.' }
+          if ($xmake -match 'bedrockdata v26\.60') { throw 'A 26.60 bedrockdata pin was not replaced.' }
           Set-Content -Path source/xmake.lua -Value $xmake -NoNewline
 
           $lip = Get-Content source/lip.toml -Raw
