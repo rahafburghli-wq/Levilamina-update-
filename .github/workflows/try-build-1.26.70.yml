@@ -1,85 +1,161 @@
-name: Try LeviLamina 1.26.70 build
+name: LeviLamina 1.26.70 compatibility watcher and Windows build
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 12 * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/try-build-1.26.70.yml"
+      - "PORTING_STATUS.md"
+      - "patches/**"
 
 permissions:
   contents: read
+
+concurrency:
+  group: levilamina-1-26-70-windows-build
+  cancel-in-progress: false
 
 jobs:
   preflight:
     runs-on: ubuntu-latest
     outputs:
+      ready: ${{ steps.check.outputs.ready }}
       source_sha: ${{ steps.check.outputs.source_sha }}
     steps:
       - id: check
-        name: Require published runtime data and upstream generated bindings
+        name: Check official runtime data and generated LeviLamina bindings
         shell: bash
         run: |
           python - <<'PY'
-          import json, os, re, urllib.request
+          import json, os, re, sys, urllib.request
+
+          API = "https://api.github.com"
+          RAW = "https://raw.githubusercontent.com"
+          HEADERS = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "LeviLamina-1.26.70-port-checker",
+          }
 
           def get_json(url):
-              req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "LeviLamina-1.26.70-port"})
-              with urllib.request.urlopen(req, timeout=30) as response:
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=45) as response:
                   return json.load(response)
 
           def get_text(url):
-              req = urllib.request.Request(url, headers={"User-Agent": "LeviLamina-1.26.70-port"})
-              with urllib.request.urlopen(req, timeout=30) as response:
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=45) as response:
                   return response.read().decode("utf-8")
 
-          releases = get_json("https://api.github.com/repos/LiteLDev/bedrock-runtime-data/releases?per_page=100")
-          def newest(pattern):
+          reasons = []
+          releases = get_json(API + "/repos/LiteLDev/bedrock-runtime-data/releases?per_page=100")
+
+          def newest_package(pattern):
               candidates = [
-                  r for r in releases
-                  if not r.get("draft")
-                  and not r.get("prerelease")
-                  and re.fullmatch(pattern, r.get("tag_name", ""))
-                  and any(a.get("name", "").endswith("windows-x64.zip") for a in r.get("assets", []))
+                  release for release in releases
+                  if not release.get("draft")
+                  and not release.get("prerelease")
+                  and re.fullmatch(pattern, release.get("tag_name", ""))
+                  and any(
+                      asset.get("state") == "uploaded"
+                      and asset.get("name", "").endswith("windows-x64.zip")
+                      for asset in release.get("assets", [])
+                  )
               ]
-              candidates.sort(key=lambda r: r.get("published_at") or "", reverse=True)
-              return candidates[0]["tag_name"] if candidates else ""
+              candidates.sort(key=lambda item: item.get("published_at") or "", reverse=True)
+              return candidates[0]["tag_name"] if candidates else None
 
-          server_release = newest(r"v26\.70\.[0-9]+-server\.[0-9]+")
-          client_release = newest(r"v26\.70\.[0-9]+-client\.[0-9]+")
-          if not server_release or not client_release:
-              raise SystemExit("Blocked: stable Windows x64 1.26.70 server and client runtime-data packages are not both published yet.")
+          server_release = newest_package(r"v26\\.70\\.[0-9]+-server\\.[0-9]+")
+          client_release = newest_package(r"v26\\.70\\.[0-9]+-client\\.[0-9]+")
 
-          base = "https://raw.githubusercontent.com/LiteLDev/LeviLamina/main/"
+          if not server_release:
+              reasons.append("No stable 1.26.70 Windows x64 server runtime-data package is published yet.")
+          if not client_release:
+              reasons.append("No stable 1.26.70 Windows x64 client runtime-data package is published yet.")
+
+          main_commit = get_json(API + "/repos/LiteLDev/LeviLamina/commits/main")
+          source_sha = main_commit["sha"]
+          base = RAW + "/LiteLDev/LeviLamina/main/"
           xmake = get_text(base + "xmake.lua")
           version = get_text(base + "src/common/common/ll/core/Version.h.in")
           lip = get_text(base + "lip.toml")
 
-          server_pin = re.search(r'add_requires\("bedrockdata (v26\.70\.[0-9]+-server\.[0-9]+)"\)', xmake)
-          client_pin = re.search(r'add_requires\("bedrockdata (v26\.70\.[0-9]+-client\.[0-9]+)"\)', xmake)
-          if not server_pin or not client_pin:
-              raise SystemExit("Blocked: official LeviLamina main has not yet updated both xmake runtime-data pins to 1.26.70. New runtime-data packages alone are not sufficient.")
-          if server_pin.group(1) != server_release or client_pin.group(1) != client_release:
-              raise SystemExit("Blocked: the official source pins do not match the latest published 1.26.70 runtime-data packages.")
+          if server_release and f'add_requires("bedrockdata {server_release}")' not in xmake:
+              reasons.append("Official LeviLamina main has not pinned the published 1.26.70 server runtime-data package.")
+          if client_release and f'add_requires("bedrockdata {client_release}")' not in xmake:
+              reasons.append("Official LeviLamina main has not pinned the published 1.26.70 client runtime-data package.")
           if "#define TARGET_MC_PROTOCOL_VERSION 2259" not in version:
-              raise SystemExit("Blocked: official source has not yet updated the target network protocol constant to 2259.")
+              reasons.append("Official LeviLamina main has not updated the Bedrock protocol constant to 2259.")
           if '"github.com/LiteLDev/bds" = "1.26.70"' not in lip:
-              raise SystemExit("Blocked: official lip.toml has not yet moved the server game dependency to 1.26.70.")
+              reasons.append("Official LeviLamina main has not updated the BDS dependency to 1.26.70.")
           if "26.60" in lip:
-              raise SystemExit("Blocked: official lip.toml still has at least one 26.60 dependency.")
-          commit = get_json("https://api.github.com/repos/LiteLDev/LeviLamina/commits/main")
-          sha = commit["sha"]
-          print("Runtime data:", server_release, client_release)
-          print("Official LeviLamina source commit:", sha)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"source_sha={sha}\n")
+              reasons.append("Official LeviLamina main still contains a 26.60 dependency in lip.toml.")
+
+          # Verify that generated engine bindings changed after the 26.60.14 base tag.
+          tag_ref = get_json(API + "/repos/LiteLDev/LeviLamina/git/ref/tags/v26.60.14")
+          base_obj = tag_ref["object"]
+          if base_obj["type"] == "tag":
+              base_obj = get_json(API + "/repos/LiteLDev/LeviLamina/git/tags/" + base_obj["sha"])["object"]
+          base_commit = get_json(API + "/repos/LiteLDev/LeviLamina/git/commits/" + base_obj["sha"])
+          base_tree_sha = base_commit["tree"]["sha"]
+          main_tree_sha = main_commit["commit"]["tree"]["sha"]
+
+          def tree_map(sha):
+              tree = get_json(API + "/repos/LiteLDev/LeviLamina/git/trees/" + sha + "?recursive=1")
+              if tree.get("truncated"):
+                  raise RuntimeError("Git tree was truncated; refusing to make a compatibility decision.")
+              return {
+                  item["path"]: item["sha"]
+                  for item in tree.get("tree", [])
+                  if item.get("type") == "blob"
+              }
+
+          old_tree = tree_map(base_tree_sha)
+          new_tree = tree_map(main_tree_sha)
+          changed = {
+              path for path in set(old_tree) | set(new_tree)
+              if old_tree.get(path) != new_tree.get(path)
+          }
+
+          binding_roots = {
+              "shared": "src/common/common/mc/",
+              "client": "src/client/common/mc/",
+              "server": "src/server/common/mc/",
+          }
+          for side, prefix in binding_roots.items():
+              count = sum(1 for path in changed if path.startswith(prefix))
+              if count == 0:
+                  reasons.append(f"No changed generated {side} Bedrock headers were detected since v26.60.14.")
+
+          if reasons:
+              print("WAITING — 1.26.70 build prerequisites are not all satisfied:")
+              for reason in reasons:
+                  print(" - " + reason)
+              print("Latest official LeviLamina main:", source_sha)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("ready=false\\n")
+          else:
+              print("READY — stable runtime-data packages, version pins, protocol, and changed generated headers all match.")
+              print("Server runtime data:", server_release)
+              print("Client runtime data:", client_release)
+              print("Source commit:", source_sha)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("ready=true\\n")
+                  output.write(f"source_sha={source_sha}\\n")
           PY
 
   build:
     needs: preflight
+    if: needs.preflight.outputs.ready == 'true'
     strategy:
       fail-fast: false
       matrix:
         target_type: [server, client]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: LiteLDev/LeviLamina
           ref: ${{ needs.preflight.outputs.source_sha }}
@@ -87,7 +163,8 @@ jobs:
 
       - uses: xmake-io/github-action-setup-xmake@v1
 
-      - uses: ZhongRuoyu/setup-llvm@v0
+      - name: Setup LLVM
+        uses: ZhongRuoyu/setup-llvm@v0
         with:
           llvm-version: 22
 
@@ -100,7 +177,7 @@ jobs:
       - name: Build LeviLamina
         run: xmake -v -y
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: levilamina-1.26.70-${{ matrix.target_type }}-windows-x64
           path: bin/
