@@ -1,13 +1,13 @@
 # LeviLamina 1.26.70 Port — Current Status
 
-**Not release-ready.** The repository contains the first source change and a Windows GitHub Actions build workflow that will look for the missing 1.26.70 runtime-data packages.
+**Not release-ready.** The repository contains the first source change, a reproducible protocol patch, and a guarded Windows build workflow.
 
 ## Verified facts
 
 - Bedrock 1.26.70 released on December 8, 2026, and uses network protocol 2259.
 - Bedrock 1.26.60 uses protocol 2225.
-- LiteLDev's BDS catalog lists Windows server version 1.26.70.3.
-- On December 11, 2026, the first 30 releases returned by LiteLDev/bedrock-runtime-data were still 26.60-series. No 1.26.70 client or server runtime-data release was available in that set.
+- LiteLDev's BDS catalogue lists Windows server version 1.26.70.3.
+- On December 11, 2026, the first 30 releases returned by LiteLDev/bedrock-runtime-data were 26.60-series. No 1.26.70 client or server runtime-data release was present.
 
 ## Change made
 
@@ -22,13 +22,13 @@ The supplied 26.60.14 source still uses:
 - Server game dependency in `lip.toml`: `1.26.60`
 - Generated `src/**/mc` declarations and memory layouts for 1.26.60.
 
-Changing version strings alone cannot update the C++ symbol addresses, class layouts, function signatures, vtables, or call sites. The official HeaderOutput repository is archived and states that it was replaced by a private header-generation tool.
+Changing version strings alone cannot update C++ symbol addresses, class layouts, function signatures, vtables, or call sites. The official HeaderOutput repository is archived and states it was replaced by a private header-generation tool.
 
 ## Build workflow
 
-`.github/workflows/try-build-1.26.70.yml` can be run manually from GitHub Actions. It first checks for both 1.26.70 runtime-data releases, then checks out the exact upstream 26.60.14 source, applies the protocol patch, updates the pins, and attempts Windows x64 client and server release builds.
+`.github/workflows/try-build-1.26.70.yml` can be run manually from GitHub Actions. It checks for stable 1.26.70 Windows x64 client/server runtime-data packages **and** verifies that the official LeviLamina `main` branch has merged the matching runtime-data pins, protocol 2259, and 1.26.70 dependency metadata. Only then does it build both Windows x64 targets from that updated upstream source.
 
-At present, the workflow is expected to stop at the prerequisite check because the matching runtime-data packages have not been published. When both packages appear, it will attempt the build and upload each side as an Actions artifact.
+This extra source check is deliberate: building against new runtime data while retaining 1.26.60 generated C++ headers could produce a DLL that compiles but is binary-incompatible. The workflow must stop rather than create a misleading artifact.
 
 ## Environment limitation
 
