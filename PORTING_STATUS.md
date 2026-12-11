@@ -1,37 +1,39 @@
-# LeviLamina 1.26.70 Port — Stage 1 Status
+# LeviLamina 1.26.70 Port — Current Status
 
-This workspace is based on LeviLamina 26.60.14. It is **not a compiled or release-ready build**.
+**Not release-ready.** The repository contains the first source change and a Windows GitHub Actions build workflow that will look for the missing 1.26.70 runtime-data packages.
 
-## Verified target facts
+## Verified facts
 
-- Minecraft Bedrock 1.26.70 uses network protocol 2259 (1.26.60 used 2225).
-- LiteLDev's BDS version catalog lists Windows/server version 1.26.70.3.
+- Bedrock 1.26.70 released on December 8, 2026, and uses network protocol 2259.
+- Bedrock 1.26.60 uses protocol 2225.
+- LiteLDev's BDS catalog lists Windows server version 1.26.70.3.
+- On December 11, 2026, the first 30 releases returned by LiteLDev/bedrock-runtime-data were still 26.60-series. No 1.26.70 client or server runtime-data release was available in that set.
 
-## Applied source change
+## Change made
 
-- `src/common/common/ll/core/Version.h.in`: `TARGET_MC_PROTOCOL_VERSION` changed from `2225` to `2259`.
-- The changed file is included in this repository at `src/common/common/ll/core/Version.h.in`.
+- `src/common/common/ll/core/Version.h.in`: `TARGET_MC_PROTOCOL_VERSION` changed from 2225 to 2259.
+- A clean patch is stored at `patches/protocol-2259.patch`.
 
-## Remaining version-specific work
+## Remaining blocker
 
-The supplied 26.60.14 source archive still pins old game runtime data:
+The supplied 26.60.14 source still uses:
+- Server runtime data: `bedrockdata v26.60.6-server.21`
+- Client runtime data: `bedrockdata v26.60.5-client.22`
+- Server game dependency in `lip.toml`: `1.26.60`
+- Generated `src/**/mc` declarations and memory layouts for 1.26.60.
 
-- Server `bedrockdata`: `v26.60.6-server.21`
-- Client `bedrockdata`: `v26.60.5-client.22`
-- `lip.toml` server game dependency: `1.26.60`
-- `lip.toml` runtime data dependencies: 26.60 packages
+Changing version strings alone cannot update the C++ symbol addresses, class layouts, function signatures, vtables, or call sites. The official HeaderOutput repository is archived and states that it was replaced by a private header-generation tool.
 
-The supplied source contains generated 26.60 Bedrock C++ headers and bindings, not 1.26.70 runtime data or headers. The upstream HeaderOutput repository states it is archived and that a private header-generation tool replaced it. Those bindings cannot safely be recreated by changing version strings.
+## Build workflow
 
-## Build requirements
+`.github/workflows/try-build-1.26.70.yml` can be run manually from GitHub Actions. It first checks for both 1.26.70 runtime-data releases, then checks out the exact upstream 26.60.14 source, applies the protocol patch, updates the pins, and attempts Windows x64 client and server release builds.
 
-The documented Windows build uses Windows x64, XMake 3.0+, LLVM/clang-cl, MSVC 2022+ and the Windows SDK. No Windows build has been attempted or passed in this workspace.
+At present, the workflow is expected to stop at the prerequisite check because the matching runtime-data packages have not been published. When both packages appear, it will attempt the build and upload each side as an Actions artifact.
 
-## Next steps
+## Environment limitation
 
-1. Obtain or generate `bedrock-runtime-data` for Minecraft 1.26.70.3 server and the matching Minecraft for Windows 1.26.70 client build, including generated headers/symbol metadata.
-2. Update both `bedrockdata` xmake pins and `lip.toml` dependencies to the exact generated package versions.
-3. Compare/regenerate affected `src/**/mc` bindings, resolve compiler/ABI changes, then build both target types on Windows x64.
-4. Run tests and smoke-test injection/startup on both client and server before publishing.
+The current build container is Linux and does not have XMake, MSVC 2022, or the Windows SDK. It cannot compile the requested Windows DLLs here. No 1.26.70 DLL has been compiled or tested.
 
-Do not distribute this stage as a 1.26.70 LeviLamina release. The dependency pins intentionally remain at 26.60 until the correct 1.26.70 runtime packages exist.
+## Release gate
+
+Do not distribute this as a working 1.26.70 LeviLamina build until matching client/server runtime data and generated bindings are integrated, both Windows x64 builds succeed, and both runtime smoke tests pass.
