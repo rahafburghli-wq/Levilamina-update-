@@ -12,3 +12,5 @@ See [PORTING_STATUS.md](PORTING_STATUS.md) for current blockers and release crit
 **This is not a completed build. Do not install or distribute it as a 1.26.70 release.**
 
 Upstream source: https://github.com/LiteLDev/LeviLamina
+
+> Repository scope: this is currently a small port-tracking/patch repository. The complete 26.60.14 source archive has not been mirrored here; only the changed version template, patch, and porting notes are committed so far.
