@@ -67,8 +67,8 @@ jobs:
               candidates.sort(key=lambda item: item.get("published_at") or "", reverse=True)
               return candidates[0]["tag_name"] if candidates else None
 
-          server_release = newest_package(r"v26\\.70\\.[0-9]+-server\\.[0-9]+")
-          client_release = newest_package(r"v26\\.70\\.[0-9]+-client\\.[0-9]+")
+          server_release = newest_package(r"v26\.70\.[0-9]+-server\.[0-9]+")
+          client_release = newest_package(r"v26\.70\.[0-9]+-client\.[0-9]+")
 
           if not server_release:
               reasons.append("No stable 1.26.70 Windows x64 server runtime-data package is published yet.")
@@ -135,15 +135,15 @@ jobs:
                   print(" - " + reason)
               print("Latest official LeviLamina main:", source_sha)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("ready=false\\n")
+                  output.write("ready=false\n")
           else:
               print("READY — stable runtime-data packages, version pins, protocol, and changed generated headers all match.")
               print("Server runtime data:", server_release)
               print("Client runtime data:", client_release)
               print("Source commit:", source_sha)
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("ready=true\\n")
-                  output.write(f"source_sha={source_sha}\\n")
+                  output.write("ready=true\n")
+                  output.write(f"source_sha={source_sha}\n")
           PY
 
   build:
