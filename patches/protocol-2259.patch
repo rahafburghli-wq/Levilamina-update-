@@ -1,5 +1,5 @@
 --- a/src/common/common/ll/core/Version.h.in
 +++ b/src/common/common/ll/core/Version.h.in
-@@
+@@ -17,1 +17,1 @@
 -#define TARGET_MC_PROTOCOL_VERSION 2225
 +#define TARGET_MC_PROTOCOL_VERSION 2259
