@@ -74,7 +74,8 @@ jobs:
           } else {
             $xmake = $xmake.Replace('bedrockdata v26.60.5-client.22', 'bedrockdata ${{ needs.find-runtime-data.outputs.client_version }}')
           }
-          if ($xmake -match 'bedrockdata v26\.60') { throw 'A 26.60 bedrockdata pin was not replaced.' }
+          if ('${{ matrix.target_type }}' -eq 'server' -and $xmake.Contains('bedrockdata v26.60.6-server.21')) { throw 'The server runtime-data pin was not replaced.' }
+          if ('${{ matrix.target_type }}' -eq 'client' -and $xmake.Contains('bedrockdata v26.60.5-client.22')) { throw 'The client runtime-data pin was not replaced.' }
           Set-Content -Path source/xmake.lua -Value $xmake -NoNewline
 
           $lip = Get-Content source/lip.toml -Raw
